@@ -1,9 +1,17 @@
-/* 房主開房間。房間密碼就是 PeerJS 房號，有密碼的人都能加入。房主出題並判定誰先猜對。 */
+/* 房主開房間。房間密碼就是房號，有密碼的人都能加入。房主出題並判定誰先猜對。
+   連線不走瀏覽器對瀏覽器：PeerJS 內建的中繼位址已經不存在，換網路時會加不進房間。
+   這裡改由公開的 MQTT 中繼轉送猜題訊息。 */
 (function () {
   var MODES = { active: "現役", hof: "名人堂", all: "全部" };
   var ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+  var BROKERS = [
+    "wss://broker.emqx.io:8084/mqtt",
+    "wss://broker.hivemq.com:8884/mqtt",
+    "wss://test.mosquitto.org:8081"
+  ];
   var prepared = Game.prepare(PLAYERS);
   var room = null;
+  var preferJoin = false;
 
   var homeScreen = document.getElementById("screen-home");
   var onlineScreen = document.getElementById("screen-online");
@@ -41,6 +49,9 @@
 
   document.getElementById("create-room").addEventListener("click", createRoom);
   document.getElementById("join-room").addEventListener("click", joinRoom);
+  document.getElementById("join-code").addEventListener("keydown", function (event) {
+    if (event.key === "Enter") joinRoom();
+  });
   document.getElementById("copy-code").addEventListener("click", copyInvite);
   startBtn.addEventListener("click", startMatch);
   document.getElementById("online-form").addEventListener("submit", function (event) {
@@ -55,16 +66,18 @@
     if (event.key === "Escape" && !modal.hidden && modal.dataset.kind === "error") closeError();
   });
 
-  var preset = new URLSearchParams(location.search).get("room") || "";
-  preset = preset.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5);
+  var preset = parseCode(new URLSearchParams(location.search).get("room") || "");
   if (preset.length === 5) {
     openOnline();
+    preferJoin = true;
     selectTab("join");
     document.getElementById("join-code").value = preset.toUpperCase();
+    joinRoom();
   }
 
   window.OnlineRoom = {
     leave: function () {
+      preferJoin = false;
       closeRoom();
     }
   };
@@ -100,8 +113,20 @@
     return code;
   }
 
-  function roomPeerId(code) {
-    return "nbg-" + code;
+  function makeId(prefix) {
+    var id = prefix;
+    while (id.length < 12) id += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
+    return id;
+  }
+
+  function parseCode(raw) {
+    var text = String(raw || "").trim();
+    var fromLink = text.match(/[?&]room=([a-z0-9]{5})/i);
+    if (fromLink) return fromLink[1].toLowerCase();
+    var marked = text.match(/密碼[:：\s]*([a-z0-9]{5})/i);
+    if (marked) return marked[1].toLowerCase();
+    var compact = text.toLowerCase().replace(/[^a-z0-9]/g, "");
+    return compact.length === 5 ? compact : "";
   }
 
   function setStatus(message) {
@@ -118,7 +143,7 @@
     waiting.hidden = true;
     gamePanel.hidden = true;
     setup.hidden = false;
-    selectTab("host");
+    selectTab(preferJoin ? "join" : "host");
     document.getElementById("create-room").disabled = false;
     document.getElementById("join-room").disabled = false;
     startBtn.disabled = true;
@@ -126,85 +151,79 @@
   }
 
   function createRoom() {
-    if (typeof Peer === "undefined") {
-      setStatus("連線元件沒有載入，請重新整理後再試。");
+    if (typeof WebSocket === "undefined") {
+      setStatus("這個瀏覽器不能連線，請換一個瀏覽器再試。");
       return;
     }
+    preferJoin = false;
     closeRoom();
     var code = makeCode();
     room = baseRoom("host", code, selectedMode());
+    room.selfId = "host";
     room.names.host = cleanName(document.getElementById("host-name").value, "房主");
     room.scores.host = 0;
     document.getElementById("create-room").disabled = true;
     setStatus("正在建立房間…");
-    openHostPeer(code, false);
-  }
-
-  function openHostPeer(code, isRetry) {
-    var peer = new Peer(roomPeerId(code));
-    room.peer = peer;
-    room.code = code;
-    peer.on("open", function () {
-      if (!room || room.peer !== peer) return;
-      showWaitingRoom();
-      setStatus("房間已開。把密碼給其他人就能加入。");
-      pushLobby();
-    });
-    peer.on("connection", function (conn) {
-      conn.on("data", function (msg) { onGuestMessage(conn, msg); });
-      conn.on("close", function () { removeGuest(conn.peer); });
-      conn.on("error", function () { removeGuest(conn.peer); });
-    });
-    peer.on("error", function (err) {
-      if (!room || room.peer !== peer) return;
-      if (err && err.type === "unavailable-id" && !isRetry) {
-        openHostPeer(makeCode(), true);
-        try { peer.destroy(); } catch (e) {}
-        return;
-      }
-      abortRoom("房間建立失敗，請再試一次。");
-    });
+    openLink(false);
   }
 
   function joinRoom() {
-    if (typeof Peer === "undefined") {
-      setStatus("連線元件沒有載入，請重新整理後再試。");
+    if (typeof WebSocket === "undefined") {
+      setStatus("這個瀏覽器不能連線，請換一個瀏覽器再試。");
       return;
     }
-    var code = document.getElementById("join-code").value.toLowerCase().replace(/[^a-z0-9]/g, "");
+    var code = parseCode(document.getElementById("join-code").value);
     if (code.length !== 5) {
       setStatus("請輸入五位房間密碼。");
       return;
     }
+    document.getElementById("join-code").value = code.toUpperCase();
+    preferJoin = true;
     closeRoom();
     room = baseRoom("guest", code, "active");
-    room.names.self = cleanName(document.getElementById("join-name").value, "玩家");
+    room.selfId = makeId("g");
+    room.names[room.selfId] = cleanName(document.getElementById("join-name").value, "玩家");
     document.getElementById("join-room").disabled = true;
     setStatus("正在加入房間…");
-    var peer = new Peer();
-    room.peer = peer;
-    peer.on("open", function () {
-      if (!room || room.peer !== peer) return;
-      var conn = peer.connect(roomPeerId(code), { reliable: true });
-      room.conn = conn;
-      conn.on("open", function () {
-        conn.send({ t: "join", name: room.names.self });
-      });
-      conn.on("data", onHostMessage);
-      conn.on("close", function () {
-        if (!room || room.conn !== conn) return;
-        abortRoom("房主已離開，房間關閉。");
-      });
-      conn.on("error", function () {
-        if (!room || room.conn !== conn) return;
-        abortRoom("連線中斷，請再加入一次。");
-      });
+    openLink(true);
+  }
+
+  function openLink(isGuest) {
+    var topic = "nba-nameguess/" + room.code;
+    var clientId = isGuest ? room.selfId : makeId("h");
+    var will = isGuest
+      ? JSON.stringify({ t: "leave", from: room.selfId })
+      : JSON.stringify({ t: "closed", from: "host" });
+    var link = openBroker(topic, clientId, will, {
+      ready: function () {
+        if (!room || room.link !== link) return;
+        room.live = true;
+        if (room.role === "host") {
+          showWaitingRoom();
+          setStatus("房間已開。把密碼給其他人就能加入。");
+          pushLobby();
+          return;
+        }
+        announceJoin();
+        room.joinTimer = setInterval(announceJoin, 1500);
+        room.waitTimer = setTimeout(function () {
+          if (!room || room.joined) return;
+          abortRoom("找不到這個房間，請確認密碼，或請房主重新建立。");
+        }, 8000);
+      },
+      message: handleNet,
+      down: function () {
+        if (!room || room.link !== link) return;
+        if (!room.live) abortRoom("連線伺服器暫時連不上，請再試一次。");
+        else if (room.role === "host") abortRoom("房間連線中斷，請重新建立。");
+        else abortRoom("連線中斷，請再加入一次。");
+      }
     });
-    peer.on("error", function (err) {
-      if (!room || room.peer !== peer) return;
-      if (err && err.type === "peer-unavailable") abortRoom("找不到這個房間，請確認密碼。");
-      else abortRoom("連線失敗，請再試一次。");
-    });
+    room.link = link;
+  }
+
+  function announceJoin() {
+    broadcast({ t: "join", name: room.names[room.selfId] });
   }
 
   function baseRoom(role, code, mode) {
@@ -213,8 +232,12 @@
       code: code,
       mode: mode,
       pool: Game.poolFor(mode, prepared),
-      peer: null,
-      conn: null,
+      link: null,
+      selfId: "",
+      live: false,
+      joined: false,
+      joinTimer: null,
+      waitTimer: null,
       conns: {},
       names: {},
       scores: {},
@@ -231,14 +254,14 @@
     var current = room;
     room = null;
     if (!current) return;
-    Object.keys(current.conns).forEach(function (id) {
-      try { current.conns[id].close(); } catch (e) {}
-    });
-    if (current.conn) {
-      try { current.conn.close(); } catch (e) {}
-    }
-    if (current.peer) {
-      try { current.peer.destroy(); } catch (e) {}
+    if (current.joinTimer) clearInterval(current.joinTimer);
+    if (current.waitTimer) clearTimeout(current.waitTimer);
+    if (current.link) {
+      if (current.live) {
+        if (current.role === "host") current.link.publish({ t: "closed", from: "host" });
+        else current.link.publish({ t: "leave", from: current.selfId });
+      }
+      current.link.close();
     }
     closeOnlineModal();
     resetSetup();
@@ -259,33 +282,57 @@
     startBtn.hidden = room.role !== "host";
   }
 
-  function onGuestMessage(conn, msg) {
-    if (!room || room.role !== "host" || !msg) return;
-    if (msg.t === "join") {
-      if (room.conns[conn.peer]) return;
-      if (Object.keys(room.conns).length >= 15) {
-        conn.send({ t: "full" });
-        try { conn.close(); } catch (e) {}
-        return;
-      }
-      room.conns[conn.peer] = conn;
-      room.names[conn.peer] = cleanName(msg.name, "玩家");
-      room.scores[conn.peer] = 0;
-      if (room.phase === "lobby") pushLobby();
-      else sendSnapshot(conn);
+  function markJoined() {
+    room.joined = true;
+    if (room.joinTimer) clearInterval(room.joinTimer);
+    if (room.waitTimer) clearTimeout(room.waitTimer);
+    room.joinTimer = null;
+    room.waitTimer = null;
+  }
+
+  function handleNet(msg) {
+    if (!room || !msg || msg.from === room.selfId) return;
+    if (msg.t === "closed") {
+      abortRoom("房主已離開，房間關閉。");
       return;
     }
-    if (!room.conns[conn.peer]) return;
-    if (msg.t === "guess") handleGuess(conn.peer, msg.text, conn);
-    if (msg.t === "giveup") handleGiveUp(conn.peer);
+    if (room.role === "host") onGuestMessage(msg);
+    else onHostMessage(msg);
+  }
+
+  function onGuestMessage(msg) {
+    if (!room || room.role !== "host" || !msg) return;
+    if (msg.t === "leave") {
+      removeGuest(msg.from);
+      return;
+    }
+    if (msg.t === "join") {
+      if (!room.conns[msg.from] && Object.keys(room.conns).length >= 15) {
+        sendTo(msg.from, { t: "full" });
+        return;
+      }
+      var known = !!room.conns[msg.from];
+      room.conns[msg.from] = true;
+      room.names[msg.from] = cleanName(msg.name, "玩家");
+      if (!known) room.scores[msg.from] = 0;
+      if (room.phase === "lobby") pushLobby();
+      else sendSnapshot(msg.from);
+      return;
+    }
+    if (!room.conns[msg.from]) return;
+    if (msg.t === "guess") handleGuess(msg.from, msg.text);
+    if (msg.t === "giveup") handleGiveUp(msg.from);
   }
 
   function onHostMessage(msg) {
     if (!room || room.role !== "guest" || !msg) return;
+    if (msg.to && msg.to !== room.selfId) return;
     if (msg.t === "full") {
+      markJoined();
       abortRoom("這間房間已滿。");
       return;
     }
+    if (msg.t === "lobby" || msg.t === "question" || msg.t === "round" || msg.t === "reveal") markJoined();
     if (msg.t === "lobby") {
       showWaitingRoom();
       renderMembers(msg.members);
@@ -319,14 +366,12 @@
   }
 
   function pushLobby() {
-    renderMembers(scoreView("host"));
-    eachGuest(function (conn) {
-      conn.send({
-        t: "lobby",
-        members: scoreView(conn.peer),
-        code: room.code,
-        modeLabel: MODES[room.mode]
-      });
+    renderMembers(publicScores());
+    broadcast({
+      t: "lobby",
+      members: publicScores(),
+      code: room.code,
+      modeLabel: MODES[room.mode]
     });
     startBtn.disabled = Object.keys(room.conns).length < 1;
   }
@@ -347,15 +392,12 @@
     room.locked = false;
     room.gaveUp = {};
     room.lastResult = null;
-    var scores = scoreView("host");
-    enterQuestion(room.initials, scores, MODES[room.mode]);
-    eachGuest(function (conn) {
-      conn.send({
-        t: "question",
-        initials: room.initials,
-        scores: scoreView(conn.peer),
-        modeLabel: MODES[room.mode]
-      });
+    enterQuestion(room.initials, publicScores(), MODES[room.mode]);
+    broadcast({
+      t: "question",
+      initials: room.initials,
+      scores: publicScores(),
+      modeLabel: MODES[room.mode]
     });
   }
 
@@ -377,23 +419,23 @@
   function submitGuess() {
     if (!room || guessInput.disabled) return;
     var text = guessInput.value;
-    if (room.role === "host") handleGuess("host", text, null);
-    else if (room.conn) room.conn.send({ t: "guess", text: text });
+    if (room.role === "host") handleGuess("host", text);
+    else broadcast({ t: "guess", text: text });
   }
 
   function giveUp() {
     if (!room || giveupBtn.disabled) return;
     if (room.role === "host") handleGiveUp("host");
-    else if (room.conn) room.conn.send({ t: "giveup" });
+    else broadcast({ t: "giveup" });
   }
 
-  function handleGuess(playerId, text, conn) {
+  function handleGuess(playerId, text) {
     if (!room || room.phase !== "play" || room.locked || room.gaveUp[playerId]) return;
     var result = Game.judge(text, room.initials, room.pool, prepared);
     if (result.type === "empty") return;
     if (result.type !== "correct") {
       var message = result.type === "unknown" ? "查無此球員(請檢查拼字是否正確)" : "錯誤 再接再厲";
-      tell(playerId, conn, { t: "reject", message: message });
+      tell(playerId, { t: "reject", message: message });
       return;
     }
     room.locked = true;
@@ -421,7 +463,7 @@
       reveal();
       return;
     }
-    tell(playerId, room.conns[playerId], { t: "wait", message: "你已放棄，這一題還能由其他人搶答。" });
+    tell(playerId, { t: "wait", message: "你已放棄，這一題還能由其他人搶答。" });
   }
 
   function reveal() {
@@ -439,18 +481,16 @@
   }
 
   function publish(payload) {
-    showOutcome(Object.assign({ scores: scoreView("host") }, payload), true);
-    eachGuest(function (conn) {
-      conn.send(Object.assign({
-        scores: scoreView(conn.peer),
-        youWon: payload.winnerId === conn.peer,
-        modeLabel: MODES[room.mode],
-        initials: room.initials
-      }, payload));
-    });
+    var extra = {
+      scores: publicScores(),
+      modeLabel: MODES[room.mode],
+      initials: room.initials
+    };
+    showOutcome(Object.assign({}, extra, payload), true);
+    broadcast(Object.assign({}, extra, payload));
   }
 
-  function tell(playerId, conn, payload) {
+  function tell(playerId, payload) {
     if (playerId === "host") {
       if (payload.t === "reject") showError(payload.message);
       if (payload.t === "wait") {
@@ -460,29 +500,37 @@
       }
       return;
     }
-    if (conn) conn.send(payload);
+    sendTo(playerId, payload);
   }
 
-  function sendSnapshot(conn) {
+  function sendSnapshot(id) {
     if (room.phase !== "play") {
-      conn.send({ t: "lobby", members: scoreView(conn.peer), code: room.code, modeLabel: MODES[room.mode] });
+      sendTo(id, { t: "lobby", members: publicScores(), code: room.code, modeLabel: MODES[room.mode] });
       return;
     }
     if (room.locked && room.lastResult) {
-      conn.send(Object.assign({
-        scores: scoreView(conn.peer),
+      sendTo(id, Object.assign({
+        scores: publicScores(),
         initials: room.initials,
-        modeLabel: MODES[room.mode],
-        youWon: room.lastResult.winnerId === conn.peer
+        modeLabel: MODES[room.mode]
       }, room.lastResult));
       return;
     }
-    conn.send({
+    sendTo(id, {
       t: "question",
       initials: room.initials,
-      scores: scoreView(conn.peer),
+      scores: publicScores(),
       modeLabel: MODES[room.mode]
     });
+  }
+
+  function broadcast(payload) {
+    if (!room || !room.link) return;
+    room.link.publish(Object.assign({ from: room.selfId }, payload));
+  }
+
+  function sendTo(id, payload) {
+    broadcast(Object.assign({ to: id }, payload));
   }
 
   function removeGuest(id) {
@@ -493,8 +541,8 @@
     delete room.gaveUp[id];
     if (room.phase === "lobby") pushLobby();
     else {
-      renderScores(scoreView("host"));
-      eachGuest(function (conn) { conn.send({ t: "scores", scores: scoreView(conn.peer) }); });
+      renderScores(publicScores());
+      broadcast({ t: "scores", scores: publicScores() });
       if (!room.locked && allGaveUp()) reveal();
     }
   }
@@ -507,16 +555,12 @@
     return ["host"].concat(Object.keys(room.conns));
   }
 
-  function eachGuest(fn) {
-    Object.keys(room.conns).forEach(function (id) { fn(room.conns[id]); });
-  }
-
-  function scoreView(selfId) {
+  function publicScores() {
     return playerIds().map(function (id) {
       return {
+        id: id,
         name: room.names[id] || "玩家",
-        score: room.scores[id] || 0,
-        you: id === selfId
+        score: room.scores[id] || 0
       };
     });
   }
@@ -524,9 +568,10 @@
   function renderMembers(rows) {
     var list = document.getElementById("room-members");
     list.innerHTML = "";
-    rows.forEach(function (row) {
+    (rows || []).forEach(function (row) {
       var item = document.createElement("li");
-      item.textContent = row.you ? row.name + "（你）" : row.name;
+      var you = row.id === room.selfId;
+      item.textContent = you ? row.name + "（你）" : row.name;
       list.appendChild(item);
     });
   }
@@ -534,13 +579,14 @@
   function renderScores(rows) {
     var board = document.getElementById("scoreboard");
     board.innerHTML = "";
-    rows.forEach(function (row) {
+    (rows || []).forEach(function (row) {
+      var you = row.id === room.selfId;
       var pill = document.createElement("div");
-      pill.className = "score-pill" + (row.you ? " is-you" : "");
+      pill.className = "score-pill" + (you ? " is-you" : "");
       var name = document.createElement("span");
-      name.textContent = row.you ? row.name + "（你）" : row.name;
+      name.textContent = you ? row.name + "（你）" : row.name;
       var score = document.createElement("b");
-      score.textContent = String(row.score);
+      score.textContent = String(row.score || 0);
       pill.appendChild(name);
       pill.appendChild(score);
       board.appendChild(pill);
@@ -595,7 +641,7 @@
     kicker.className = "modal-kicker";
     if (payload.t === "reveal") kicker.textContent = payload.kicker;
     else {
-      var mine = isHost ? payload.winnerId === "host" : !!payload.youWon;
+      var mine = payload.winnerId === room.selfId;
       kicker.textContent = mine ? "你搶先答對" : payload.winnerName + " 搶先答對";
     }
     var title = document.createElement("h2");
@@ -687,5 +733,180 @@
       return;
     }
     setStatus("請手動複製密碼 " + room.code.toUpperCase());
+  }
+
+  function concatBytes(parts) {
+    var len = 0;
+    parts.forEach(function (part) { len += part.length; });
+    var out = new Uint8Array(len);
+    var offset = 0;
+    parts.forEach(function (part) {
+      out.set(part, offset);
+      offset += part.length;
+    });
+    return out;
+  }
+
+  function utfField(text) {
+    var body = new TextEncoder().encode(text);
+    var out = new Uint8Array(2 + body.length);
+    out[0] = body.length >> 8;
+    out[1] = body.length & 255;
+    out.set(body, 2);
+    return out;
+  }
+
+  function mqttPacket(type, flags, body) {
+    var remaining = [];
+    var length = body.length;
+    do {
+      var digit = length % 128;
+      length = Math.floor(length / 128);
+      if (length > 0) digit |= 128;
+      remaining.push(digit);
+    } while (length > 0);
+    var out = new Uint8Array(1 + remaining.length + body.length);
+    out[0] = (type << 4) | (flags & 15);
+    remaining.forEach(function (digit, index) { out[1 + index] = digit; });
+    out.set(body, 1 + remaining.length);
+    return out;
+  }
+
+  function connectBody(clientId, willTopic, willText) {
+    var parts = [
+      utfField("MQTT"),
+      new Uint8Array([4, willTopic ? 0x06 : 0x02, 0x00, 0x3c]),
+      utfField(clientId)
+    ];
+    if (willTopic) {
+      parts.push(utfField(willTopic));
+      parts.push(utfField(willText));
+    }
+    return concatBytes(parts);
+  }
+
+  function subscribeBody(topic) {
+    return concatBytes([new Uint8Array([0x00, 0x01]), utfField(topic), new Uint8Array([0])]);
+  }
+
+  function publishBody(topic, text) {
+    return concatBytes([utfField(topic), new TextEncoder().encode(text)]);
+  }
+
+  function decodePackets(bytes) {
+    var packets = [];
+    var index = 0;
+    while (index < bytes.length) {
+      var type = bytes[index] >> 4;
+      var multiplier = 1;
+      var length = 0;
+      var used = 0;
+      var digit;
+      do {
+        if (index + 1 + used >= bytes.length) return packets;
+        digit = bytes[index + 1 + used];
+        length += (digit & 127) * multiplier;
+        multiplier *= 128;
+        used += 1;
+      } while (digit & 128);
+      var start = index + 1 + used;
+      packets.push({ type: type, body: bytes.slice(start, start + length) });
+      index = start + length;
+    }
+    return packets;
+  }
+
+  function decodePublish(body) {
+    if (body.length < 2) return null;
+    var topicLength = (body[0] << 8) | body[1];
+    var payload = new TextDecoder().decode(body.slice(2 + topicLength));
+    if (!payload) return null;
+    try { return JSON.parse(payload); } catch (e) { return null; }
+  }
+
+  function openBroker(topic, clientId, willText, hooks) {
+    var urlIndex = 0;
+    var ws = null;
+    var ping = null;
+    var ended = false;
+    var ready = false;
+
+    function clearPing() {
+      if (ping) clearInterval(ping);
+      ping = null;
+    }
+
+    function start() {
+      if (ended || ready) return;
+      var attemptDone = false;
+      var url = BROKERS[urlIndex];
+      ws = new WebSocket(url, ["mqtt"]);
+      ws.binaryType = "arraybuffer";
+      var timer = setTimeout(function () { failOnce(); }, 6000);
+      function failOnce() {
+        if (attemptDone || ended || ready) return;
+        attemptDone = true;
+        clearTimeout(timer);
+        clearPing();
+        try { ws.onclose = null; ws.close(); } catch (e) {}
+        urlIndex += 1;
+        if (urlIndex < BROKERS.length) start();
+        else {
+          ended = true;
+          hooks.down();
+        }
+      }
+      ws.onopen = function () {
+        ws.send(mqttPacket(1, 0, connectBody(clientId, topic, willText)));
+      };
+      ws.onmessage = function (ev) {
+        var bytes = new Uint8Array(ev.data);
+        decodePackets(bytes).forEach(function (pkt) {
+          if (pkt.type === 2) {
+            if (pkt.body.length < 2 || pkt.body[1] !== 0) failOnce();
+            else ws.send(mqttPacket(8, 2, subscribeBody(topic)));
+          } else if (pkt.type === 9) {
+            if (attemptDone || ready) return;
+            clearTimeout(timer);
+            ready = true;
+            ping = setInterval(function () {
+              if (ws && ws.readyState === 1) ws.send(new Uint8Array([0xc0, 0x00]));
+            }, 20000);
+            hooks.ready();
+          } else if (pkt.type === 3) {
+            var msg = decodePublish(pkt.body);
+            if (msg) hooks.message(msg);
+          }
+        });
+      };
+      ws.onerror = function () {};
+      ws.onclose = function () {
+        clearTimeout(timer);
+        if (ended) return;
+        if (!ready) failOnce();
+        else {
+          clearPing();
+          ready = false;
+          ended = true;
+          hooks.down();
+        }
+      };
+    }
+
+    start();
+    return {
+      publish: function (obj) {
+        if (!ready || !ws || ws.readyState !== 1) return;
+        ws.send(mqttPacket(3, 0, publishBody(topic, JSON.stringify(obj))));
+      },
+      close: function () {
+        ended = true;
+        clearPing();
+        try {
+          if (ws && ws.readyState === 1) ws.send(new Uint8Array([0xe0, 0x00]));
+        } catch (e) {}
+        try { if (ws) ws.close(); } catch (e) {}
+      }
+    };
   }
 })();

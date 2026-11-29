@@ -89,7 +89,7 @@
           <label class="field-label" for="join-name">你的暱稱</label>
           <input id="join-name" class="field-input" type="text" maxlength="12" placeholder="玩家" autocomplete="nickname">
           <label class="field-label" for="join-code">房間密碼</label>
-          <input id="join-code" class="field-input code-input" type="text" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="五位密碼">
+          <input id="join-code" class="field-input code-input" type="text" maxlength="240" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="五位密碼">
           <button type="button" id="join-room" class="btn btn-next">加入房間</button>
         </div>
 
@@ -165,7 +165,6 @@
   <script src="players.js"></script>
   <script src="game.js"></script>
   <script src="app.js"></script>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="online.js"></script>
+  <script src="online.js?v=2"></script>
 </body>
 </html>
