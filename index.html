@@ -58,7 +58,6 @@
       </div>
 
       <button type="button" id="open-online" class="online-entry">
-        <span class="mode-index">04</span>
         <span class="online-entry-copy">
           <span class="mode-title">連線對戰</span>
           <span class="mode-desc">房主開房間。只要有房間密碼就能加入，同一題誰先猜對誰得分。</span>
@@ -76,11 +75,26 @@
         <div id="online-host-panel">
           <label class="field-label" for="host-name">你的暱稱</label>
           <input id="host-name" class="field-input" type="text" maxlength="12" value="房主" autocomplete="nickname">
-          <p class="field-label">題庫</p>
-          <div class="chip-row" id="host-modes">
-            <button type="button" class="chip is-on" data-room-mode="active">現役</button>
-            <button type="button" class="chip" data-room-mode="hof">名人堂</button>
-            <button type="button" class="chip" data-room-mode="all">全部</button>
+          <div class="mode-grid host-modes" id="host-modes">
+            <button type="button" class="mode-card is-on" data-room-mode="active">
+              <span class="mode-index">01</span>
+              <span class="mode-title">現役</span>
+              <span class="mode-desc">目前仍在聯盟打球的球員</span>
+              <span class="mode-count" data-count="active"></span>
+            </button>
+            <button type="button" class="mode-card" data-room-mode="hof">
+              <span class="mode-index">02</span>
+              <span class="mode-title">名人堂</span>
+              <span class="mode-desc">已入選名人堂的球員</span>
+              <span class="mode-count" data-count="hof"></span>
+            </button>
+            <button type="button" class="mode-card" data-room-mode="all">
+              <span class="hard-tag">難</span>
+              <span class="mode-index">03</span>
+              <span class="mode-title">全部</span>
+              <span class="mode-desc">現役、名人堂，以及其他打過 NBA 的球員</span>
+              <span class="mode-count" data-count="all"></span>
+            </button>
           </div>
           <button type="button" id="create-room" class="btn btn-next">建立房間</button>
         </div>
