@@ -56,6 +56,76 @@
           <span class="mode-count" data-count="all"></span>
         </button>
       </div>
+
+      <button type="button" id="open-online" class="online-entry">
+        <span class="mode-index">04</span>
+        <span class="online-entry-copy">
+          <span class="mode-title">連線對戰</span>
+          <span class="mode-desc">房主開房間。只要有房間密碼就能加入，同一題誰先猜對誰得分。</span>
+        </span>
+      </button>
+    </section>
+
+    <section id="screen-online" class="screen online-screen" hidden>
+      <div id="online-setup" class="online-panel">
+        <div class="online-switch" role="tablist">
+          <button type="button" class="switch-btn is-on" data-online-tab="host">建立房間</button>
+          <button type="button" class="switch-btn" data-online-tab="join">加入房間</button>
+        </div>
+
+        <div id="online-host-panel">
+          <label class="field-label" for="host-name">你的暱稱</label>
+          <input id="host-name" class="field-input" type="text" maxlength="12" value="房主" autocomplete="nickname">
+          <p class="field-label">題庫</p>
+          <div class="chip-row" id="host-modes">
+            <button type="button" class="chip is-on" data-room-mode="active">現役</button>
+            <button type="button" class="chip" data-room-mode="hof">名人堂</button>
+            <button type="button" class="chip" data-room-mode="all">全部</button>
+          </div>
+          <button type="button" id="create-room" class="btn btn-next">建立房間</button>
+        </div>
+
+        <div id="online-join-panel" hidden>
+          <label class="field-label" for="join-name">你的暱稱</label>
+          <input id="join-name" class="field-input" type="text" maxlength="12" placeholder="玩家" autocomplete="nickname">
+          <label class="field-label" for="join-code">房間密碼</label>
+          <input id="join-code" class="field-input code-input" type="text" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="五位密碼">
+          <button type="button" id="join-room" class="btn btn-next">加入房間</button>
+        </div>
+
+        <div id="room-waiting" hidden>
+          <p class="field-label">房間密碼</p>
+          <p id="room-code" class="room-code"></p>
+          <button type="button" id="copy-code" class="btn btn-ghost">複製密碼和連結</button>
+          <p class="modal-sub">把密碼或連結給其他人，對方就能進這間房間。</p>
+          <ul id="room-members" class="member-list"></ul>
+          <button type="button" id="start-room" class="btn btn-next" disabled>開始</button>
+        </div>
+        <p id="online-status" class="online-status" role="status"></p>
+      </div>
+
+      <div id="online-game" class="game-wrap" hidden>
+        <div class="game-meta">
+          <p id="online-mode" class="game-mode"></p>
+          <p id="online-code-label" class="room-code-inline"></p>
+        </div>
+        <div id="scoreboard" class="scoreboard"></div>
+        <p id="online-game-status" class="online-status" role="status"></p>
+        <div class="board">
+          <div class="initials-pane">
+            <div id="online-letters" class="letter-pair" aria-live="polite"></div>
+          </div>
+          <div class="guess-pane">
+            <form id="online-form" class="guess-form">
+              <div class="guess-row">
+                <input id="online-guess" class="guess-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="請輸入球員名字，中間要空格，大小寫不影響" aria-label="請輸入球員名字，中間要空格，大小寫不影響">
+                <button type="button" id="online-giveup" class="giveup">放棄</button>
+              </div>
+              <p class="guess-hint">按 Enter 送出。誰先猜對誰得分。</p>
+            </form>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section id="screen-game" class="screen game-wrap" hidden>
@@ -86,8 +156,16 @@
     </div>
   </div>
 
+  <div id="online-modal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true">
+      <div id="online-modal-body"></div>
+    </div>
+  </div>
+
   <script src="players.js"></script>
   <script src="game.js"></script>
   <script src="app.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="online.js"></script>
 </body>
 </html>

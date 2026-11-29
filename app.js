@@ -67,8 +67,11 @@
     state.locked = false;
     homeScreen.hidden = false;
     gameScreen.hidden = true;
+    var onlineScreen = document.getElementById("screen-online");
+    if (onlineScreen) onlineScreen.hidden = true;
     homeBtn.hidden = true;
     input.value = "";
+    if (window.OnlineRoom) window.OnlineRoom.leave();
   }
 
   function nextQuestion() {

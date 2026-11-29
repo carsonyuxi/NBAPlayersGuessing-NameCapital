@@ -155,7 +155,7 @@ h1 {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 16px;
-  padding: 28px 0 64px;
+  padding: 28px 0 16px;
 }
 
 .mode-card {
@@ -452,6 +452,131 @@ h1 {
   .guess-row { align-items: stretch; }
   .guess-input { font-size: 1.05rem; }
 }
+
+.online-entry {
+  width: 100%;
+  margin: 0 0 64px;
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--orange);
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  padding: 22px 20px;
+}
+
+.online-entry .mode-title { margin-top: 0; }
+
+.online-entry-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.online-screen { padding-bottom: 48px; }
+
+.online-panel {
+  width: min(520px, 100%);
+  margin: 28px auto 0;
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.online-switch, .chip-row, .scoreboard {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.switch-btn, .chip, .field-input {
+  border: 1px solid var(--line);
+  background: transparent;
+  border-radius: 999px;
+}
+
+.switch-btn, .chip { padding: 8px 14px; }
+
+.switch-btn.is-on, .chip.is-on {
+  border-color: var(--orange);
+  color: var(--orange);
+}
+
+.field-label {
+  display: block;
+  margin: 16px 0 8px;
+  color: var(--muted);
+  letter-spacing: 0.08em;
+}
+
+.field-input {
+  width: 100%;
+  border-radius: 16px;
+  padding: 12px 14px;
+}
+
+.code-input {
+  font-family: Oswald, Impact, "Arial Narrow", sans-serif;
+  font-size: 1.6rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.room-code {
+  margin: 0;
+  font-family: Oswald, Impact, "Arial Narrow", sans-serif;
+  font-size: clamp(3rem, 8vw, 4.5rem);
+  letter-spacing: 0.16em;
+  line-height: 1;
+}
+
+.room-code-inline {
+  margin: 0;
+  color: var(--gold);
+  letter-spacing: 0.14em;
+}
+
+.member-list {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+}
+
+.member-list li {
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(246, 241, 232, 0.08);
+}
+
+.online-status {
+  min-height: 1.4em;
+  margin: 14px 0 0;
+  color: var(--muted);
+}
+
+.scoreboard { width: min(920px, 100%); }
+
+.score-pill {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 8px 14px;
+}
+
+.score-pill b {
+  font-family: Oswald, Impact, "Arial Narrow", sans-serif;
+  font-size: 1.3rem;
+}
+
+.score-pill.is-you { border-color: var(--orange); }
+
+.wait-note { margin-top: 18px; }
 
 @media (prefers-reduced-motion: reduce) {
   .mode-card { transition: none; }
